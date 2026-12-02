@@ -120,12 +120,20 @@ static const char *get_guard_word(void) {
 static int run_qte(const char *label, const char *target, double limit_sec) {
     int my, mx;
     getmaxyx(stdscr, my, mx);
-    WINDOW *w = newwin(6, 52, (my - 6) / 2, (mx - 52) / 2);
+    WINDOW *w = newwin(7, 52, (my - 7) / 2, (mx - 52) / 2);
     nodelay(w, TRUE);
     keypad(w, TRUE);
 
     char buf[32] = {0};
     int len = 0;
+    int tlen = (int)strlen(target);
+
+    werase(w);
+    box(w, 0, 0);
+    wattron(w, A_BOLD | COLOR_PAIR(4));
+    mvwprintw(w, 1, 2, "%s", label);
+    wattroff(w, A_BOLD | COLOR_PAIR(4));
+    mvwprintw(w, 1, 2 + get_str_width(label), " : [ %s ]", target);
 
     struct timeval st, now;
     gettimeofday(&st, NULL);
@@ -142,11 +150,31 @@ static int run_qte(const char *label, const char *target, double limit_sec) {
             break;
         }
 
-        wclear(w);
-        box(w, 0, 0);
-        mvwprintw(w, 1, 2, "%s : [ %s ]", label, target);
-        mvwprintw(w, 2, 2, "남은 시간: %.2f초", left);
-        mvwprintw(w, 4, 2, "> %s_", buf);
+        double ratio = left / limit_sec;
+        int filled = (int)(ratio * 24.0);
+        if (filled < 0) filled = 0;
+        if (filled > 24) filled = 24;
+        int bar_col = (ratio > 0.5) ? 7 : (ratio > 0.25 ? 4 : 2);
+
+        mvwprintw(w, 2, 2, "남은 시간: %.2f초  ", left);
+        mvwaddch(w, 3, 2, '[');
+        wattron(w, A_BOLD | COLOR_PAIR(bar_col));
+        for (int i = 0; i < 24; i++) {
+            waddstr(w, i < filled ? "█" : "░");
+        }
+        wattroff(w, A_BOLD | COLOR_PAIR(bar_col));
+        waddch(w, ']');
+
+        mvwprintw(w, 5, 2, "> %-44s", "");
+        wmove(w, 5, 4);
+        for (int i = 0; i < len; i++) {
+            int match = (i < tlen && buf[i] == target[i]);
+            int c_pair = match ? 6 : 2;
+            wattron(w, A_BOLD | COLOR_PAIR(c_pair));
+            waddch(w, buf[i]);
+            wattroff(w, A_BOLD | COLOR_PAIR(c_pair));
+        }
+        waddch(w, '_');
         wrefresh(w);
 
         fd_set fds;
@@ -187,49 +215,99 @@ static void on_player_dead(void) {
     unlink(path);
 }
 
-static void draw_battle(const Boss *b, const Player *p, int my_turn, int sel, const char *opts[]) {
+static int get_boss_color(const Boss *b) {
+    if (strstr(b->name, "신수") != NULL) return 9;
+    if (strstr(b->name, "번개") != NULL) return 8;
+    if (strstr(b->name, "물") != NULL) return 3;
+    if (strstr(b->name, "바람") != NULL) return 1;
+    if (strstr(b->name, "화염") != NULL) return 2;
+    if (strstr(b->name, "마수") != NULL) return 10;
+    if (strstr(b->name, "가논") != NULL) return 5;
+    return 9;
+}
+
+static void draw_hp_bar(int y, int x, int hp, int max_hp, int width, int color_pair) {
+    if (hp < 0) hp = 0;
+    if (max_hp <= 0) max_hp = 1;
+    int filled = (hp * width) / max_hp;
+    if (hp > 0 && filled == 0) filled = 1;
+
+    mvaddch(y, x, '[');
+    attron(A_BOLD | COLOR_PAIR(color_pair));
+    for (int i = 0; i < width; i++) {
+        addstr(i < filled ? "█" : "░");
+    }
+    attroff(A_BOLD | COLOR_PAIR(color_pair));
+    mvaddch(y, x + width + 1, ']');
+}
+
+static void draw_battle_ex(const Boss *b, const Player *p, int my_turn, int sel,
+                           const char *opts[], int ox, int oy, int flash_pair) {
     clear();
+    if (flash_pair > 0) attron(A_BOLD | COLOR_PAIR(flash_pair));
     box(stdscr, 0, 0);
+    if (flash_pair > 0) attroff(A_BOLD | COLOR_PAIR(flash_pair));
 
     char b_line[128];
     char p_line[128];
-    snprintf(b_line, sizeof(b_line), "[ %s ]  HP: %d / %d", b->name, b->hp, b->max_hp);
-    snprintf(p_line, sizeof(p_line), "[ %s ]  HP: %d / %d  |  포션: %d  |  콤보: %d",
+    snprintf(b_line, sizeof(b_line), "[ %s ]   HP: %d / %d", b->name, b->hp, b->max_hp);
+    snprintf(p_line, sizeof(p_line), "[ %s ]   HP: %d / %d  |  포션: %d  |  콤보: %d",
              p->name, p->hp, p->max_hp, p->potions, p->combo);
 
     const char *line = "──────────────────────────────────────────────────";
-    int sy = center_y(9);
+    int sy = center_y(13) + oy;
     if (sy < 2) sy = 2;
 
-    attron(A_BOLD | COLOR_PAIR(4));
-    mvprintw(sy, center_x(b_line), "%s", b_line);
-    attroff(A_BOLD | COLOR_PAIR(4));
+    int b_col = get_boss_color(b);
+    attron(A_BOLD | COLOR_PAIR(b_col));
+    mvprintw(sy, center_x(b_line) + ox, "%s", b_line);
+    attroff(A_BOLD | COLOR_PAIR(b_col));
 
-    mvprintw(sy + 1, center_x(line), "%s", line);
-    mvprintw(sy + 2, center_x(p_line), "%s", p_line);
+    draw_hp_bar(sy + 2, (getmaxx(stdscr) - 32) / 2 + ox, b->hp, b->max_hp, 30, b_col);
+
+    mvprintw(sy + 4, center_x(line) + ox, "%s", line);
+
+    attron(A_BOLD | COLOR_PAIR(6));
+    mvprintw(sy + 6, center_x(p_line) + ox, "%s", p_line);
+    attroff(A_BOLD | COLOR_PAIR(6));
 
     if (my_turn) {
         for (int i = 0; i < 2; i++) {
             if (i == sel) {
                 char tmp[64];
                 snprintf(tmp, sizeof(tmp), "▶ %s", opts[i]);
-                attron(A_BOLD | COLOR_PAIR(6));
-                mvprintw(sy + 4 + i, center_x(tmp), "%s", tmp);
-                attroff(A_BOLD | COLOR_PAIR(6));
+                attron(A_BOLD | COLOR_PAIR(4));
+                mvprintw(sy + 9 + i, center_x(tmp) + ox, "%s", tmp);
+                attroff(A_BOLD | COLOR_PAIR(4));
             } else {
                 attron(COLOR_PAIR(6));
-                mvprintw(sy + 4 + i, center_x(opts[i]), "%s", opts[i]);
+                mvprintw(sy + 9 + i, center_x(opts[i]) + ox, "%s", opts[i]);
                 attroff(COLOR_PAIR(6));
             }
         }
     } else {
         const char *enemy_msg = "▶ 적 턴";
         attron(A_BOLD | COLOR_PAIR(2));
-        mvprintw(sy + 5, center_x(enemy_msg), "%s", enemy_msg);
+        mvprintw(sy + 9, center_x(enemy_msg) + ox, "%s", enemy_msg);
         attroff(A_BOLD | COLOR_PAIR(2));
     }
 
     refresh();
+}
+
+static void draw_battle(const Boss *b, const Player *p, int my_turn, int sel, const char *opts[]) {
+    draw_battle_ex(b, p, my_turn, sel, opts, 0, 0, 0);
+}
+
+static void fx_battle_hit(const Boss *b, const Player *p, int my_turn, int sel,
+                          const char *opts[], int flash_pair) {
+    const int dx[4] = {-2, 2, -1, 1};
+    const int dy[4] = {-1, 1, 0, 0};
+    for (int i = 0; i < 4; i++) {
+        draw_battle_ex(b, p, my_turn, sel, opts, dx[i], dy[i], flash_pair);
+        usleep(45000);
+    }
+    draw_battle_ex(b, p, my_turn, sel, opts, 0, 0, 0);
 }
 
 void start_boss_battle(Player *p, int idx) {
@@ -305,6 +383,7 @@ void start_boss_battle(Player *p, int idx) {
                         if (p->combo > p->max_combo) p->max_combo = p->combo;
                         int dmg = p->atk + (p->combo * 5) + (rand() % 10);
                         b.hp -= dmg;
+                        fx_battle_hit(&b, p, my_turn, sel, opts, 4);
                         print_dialog("!", "성공! 적중");
                     } else {
                         p->combo = 0;
@@ -329,10 +408,12 @@ void start_boss_battle(Player *p, int idx) {
                 if (p->combo > local_max_combo) local_max_combo = p->combo;
                 if (p->combo > p->max_combo) p->max_combo = p->combo;
                 p->hp -= (b.dmg / 3);
+                fx_battle_hit(&b, p, my_turn, sel, opts, 3);
                 print_dialog("!", "성공! 피해 경감");
             } else {
                 p->combo = 0;
                 p->hp -= b.dmg + (rand() % 8);
+                fx_battle_hit(&b, p, my_turn, sel, opts, 2);
                 print_dialog("!", "실패! 피격");
             }
 
@@ -509,6 +590,7 @@ void start_ganon_battle(Player *p) {
                         if (p->combo > p->max_combo) p->max_combo = p->combo;
                         int dmg = (int)(p->atk * 1.8) + (p->combo * 10);
                         ganon.hp -= dmg;
+                        fx_battle_hit(&ganon, p, my_turn, sel, opts, 4);
                         print_dialog("!", "성공! 적중");
                     } else {
                         p->combo = 0;
@@ -535,10 +617,12 @@ void start_ganon_battle(Player *p) {
                 if (p->combo > local_max_combo) local_max_combo = p->combo;
                 if (p->combo > p->max_combo) p->max_combo = p->combo;
                 p->hp -= (ganon.dmg / 4);
+                fx_battle_hit(&ganon, p, my_turn, sel, opts, 3);
                 print_dialog("!", "성공! 피해 경감");
             } else {
                 p->combo = 0;
                 p->hp -= ganon.dmg;
+                fx_battle_hit(&ganon, p, my_turn, sel, opts, 2);
                 print_dialog("!", "실패! 피격");
             }
 

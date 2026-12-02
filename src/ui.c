@@ -53,6 +53,16 @@ void init_ui(void) {
         init_pair(4, COLOR_YELLOW, COLOR_BLACK);
         init_pair(5, COLOR_MAGENTA, COLOR_BLACK);
         init_pair(6, COLOR_WHITE, COLOR_BLACK);
+        init_pair(7, COLOR_GREEN, COLOR_BLACK);
+        if (COLORS >= 256) {
+            init_pair(8, 208, COLOR_BLACK);
+            init_pair(9, 179, COLOR_BLACK);
+            init_pair(10, 161, COLOR_BLACK);
+        } else {
+            init_pair(8, COLOR_YELLOW, COLOR_BLACK);
+            init_pair(9, COLOR_CYAN, COLOR_BLACK);
+            init_pair(10, COLOR_RED, COLOR_BLACK);
+        }
     }
 }
 
@@ -473,30 +483,31 @@ void print_dialog(const char *speaker, const char *msg) {
     getmaxyx(stdscr, my, mx);
     int w = 54, h = 7;
     WINDOW *dlg = newwin(h, w, (my - h) / 2, (mx - w) / 2);
-    wtimeout(dlg, 400);
+    wtimeout(dlg, 450);
 
     char spk[64];
     snprintf(spk, sizeof(spk), "[ %s ]", speaker);
 
+    werase(dlg);
+    box(dlg, 0, 0);
+
+    wattron(dlg, COLOR_PAIR(4) | A_BOLD);
+    mvwprintw(dlg, 1, 3, "%s", spk);
+    wattroff(dlg, COLOR_PAIR(4) | A_BOLD);
+
+    wattron(dlg, A_BOLD);
+    mvwprintw(dlg, 3, (w - get_str_width(msg)) / 2, "%s", msg);
+    wattroff(dlg, A_BOLD);
+
     int blink = 1;
     while (1) {
-        wclear(dlg);
-        box(dlg, 0, 0);
-
-        wattron(dlg, COLOR_PAIR(4) | A_BOLD);
-        mvwprintw(dlg, 1, 3, "%s", spk);
-        wattroff(dlg, COLOR_PAIR(4) | A_BOLD);
-
-        wattron(dlg, A_BOLD);
-        mvwprintw(dlg, 3, (w - get_str_width(msg)) / 2, "%s", msg);
-        wattroff(dlg, A_BOLD);
-
         if (blink) {
             wattron(dlg, COLOR_PAIR(4) | A_BOLD);
             mvwprintw(dlg, 5, w - 4, "▼");
             wattroff(dlg, COLOR_PAIR(4) | A_BOLD);
+        } else {
+            mvwprintw(dlg, 5, w - 4, " ");
         }
-
         wrefresh(dlg);
 
         int ch = wgetch(dlg);
