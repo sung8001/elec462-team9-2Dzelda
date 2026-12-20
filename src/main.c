@@ -3,6 +3,7 @@
 #include "../include/net.h"
 
 extern int move_player(Player *p, int key);
+extern void reset_visited_story(void);
 extern void start_boss_battle(Player *p, int idx);
 extern void try_master_sword(Player *p);
 extern void start_ganon_battle(Player *p);
@@ -206,6 +207,8 @@ int main(int argc, char *argv[]) {
 
     init_ui();
 
+    play_intro_animation();
+
     while (1) {
         int menu = show_title();
         if (menu == 4) break;
@@ -221,6 +224,7 @@ int main(int argc, char *argv[]) {
         int mode = 0;
         if (menu == 0) {
             init_new_game(&player);
+            reset_visited_story();
             mode = 0;
         } else if (menu == 1) {
             mode = select_save_slot(&player);
@@ -254,7 +258,7 @@ int main(int argc, char *argv[]) {
 
             draw_map(&player);
 
-            if (player.y == 6 && player.x == 8 && !player.has_master_sword) {
+            if (player.y == 4 && player.x == 2 && !player.has_master_sword) {
                 try_master_sword(&player);
                 if (player.hp <= 0) break;
                 continue;
@@ -300,6 +304,7 @@ int main(int argc, char *argv[]) {
                     gettimeofday(&end_tv, NULL);
                     player.clear_time = (end_tv.tv_sec - start_tv.tv_sec) +
                                         (end_tv.tv_usec - start_tv.tv_usec) / 1000000.0;
+                    play_ending_credits(&player);
                     open_hall_of_fame(&player, 1);
                     running = 0;
                 }

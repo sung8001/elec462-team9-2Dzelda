@@ -79,42 +79,55 @@ static const char *guard_words[WORD_CNT] = {
     "scanner", "reactor", "turret", "energy", "protocol", "system", "sentinel", "optic"
 };
 
-static const char *pick_word(const char *const pool[], int cnt, int *prev) {
-    int idx = rand() % cnt;
-    if (cnt > 1 && idx == *prev) {
-        idx = (idx + 1 + (rand() % (cnt - 1))) % cnt;
+static void shuffle_deck(int deck[], int cnt) {
+    for (int i = 0; i < cnt; i++) {
+        deck[i] = i;
     }
-    *prev = idx;
-    return pool[idx];
+    for (int i = cnt - 1; i > 0; i--) {
+        int j = rand() % (i + 1);
+        int tmp = deck[i];
+        deck[i] = deck[j];
+        deck[j] = tmp;
+    }
+}
+
+static const char *pick_word(const char *const pool[], int cnt, int deck[], int *pos) {
+    if (*pos >= cnt) {
+        shuffle_deck(deck, cnt);
+        *pos = 0;
+    }
+    return pool[deck[(*pos)++]];
 }
 
 static const char *get_boss_word(int boss_idx, int phase) {
-    static int prev1[4] = {-1, -1, -1, -1};
-    static int prev2[4] = {-1, -1, -1, -1};
-    if (phase == 1) return pick_word(beast_words[boss_idx], WORD_CNT, &prev1[boss_idx]);
-    return pick_word(blight_words[boss_idx], WORD_CNT, &prev2[boss_idx]);
+    static int d1[4][WORD_CNT], p1[4] = {WORD_CNT, WORD_CNT, WORD_CNT, WORD_CNT};
+    static int d2[4][WORD_CNT], p2[4] = {WORD_CNT, WORD_CNT, WORD_CNT, WORD_CNT};
+    if (phase == 1) return pick_word(beast_words[boss_idx], WORD_CNT, d1[boss_idx], &p1[boss_idx]);
+    return pick_word(blight_words[boss_idx], WORD_CNT, d2[boss_idx], &p2[boss_idx]);
 }
 
 static const char *get_atk_word(int hard) {
-    static int p1 = -1, p2 = -1;
-    if (hard) return pick_word(ganon_p2_atk, WORD_CNT, &p2);
-    return pick_word(atk_words, WORD_CNT, &p1);
+    static int d1[WORD_CNT], p1 = WORD_CNT;
+    static int d2[WORD_CNT], p2 = WORD_CNT;
+    if (hard) return pick_word(ganon_p2_atk, WORD_CNT, d2, &p2);
+    return pick_word(atk_words, WORD_CNT, d1, &p1);
 }
 
 static const char *get_def_word(int hard) {
-    static int p1 = -1, p2 = -1;
-    if (hard) return pick_word(ganon_p2_def, WORD_CNT, &p2);
-    return pick_word(def_words, WORD_CNT, &p1);
+    static int d1[WORD_CNT], p1 = WORD_CNT;
+    static int d2[WORD_CNT], p2 = WORD_CNT;
+    if (hard) return pick_word(ganon_p2_def, WORD_CNT, d2, &p2);
+    return pick_word(def_words, WORD_CNT, d1, &p1);
 }
 
 static const char *get_boko_word(void) {
-    static int prev = -1;
-    return pick_word(boko_words, WORD_CNT, &prev);
+    static int d[WORD_CNT], p = WORD_CNT;
+    return pick_word(boko_words, WORD_CNT, d, &p);
 }
 
 static const char *get_guard_word(void) {
-    static int prev = -1;
-    return pick_word(guard_words, WORD_CNT, &prev);
+    static int d[WORD_CNT], p = WORD_CNT;
+    return pick_word(guard_words, WORD_CNT, d, &p);
 }
 
 static int run_qte(const char *label, const char *target, double limit_sec) {
@@ -201,18 +214,39 @@ static int run_qte(const char *label, const char *target, double limit_sec) {
     return ok;
 }
 
-static void on_player_dead(void) {
-    clear();
-    box(stdscr, 0, 0);
-    mvprintw(center_y(2), center_x("사망했습니다. 게임 오버."), "사망했습니다. 게임 오버.");
-    mvprintw(center_y(2) + 2, center_x("(아무 키나 누르면 로비로)"), "(아무 키나 누르면 로비로)");
-    refresh();
-    getch();
+static void on_player_dead(const Player *p) {
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    int wy = (rows - 11) / 2;
+    int wx = (cols - 40) / 2;
+    if (wy < 1) wy = 1;
+    if (wx < 1) wx = 1;
 
-    char path[64];
-    int s = (cur_slot >= 1 && cur_slot <= 3) ? cur_slot : 1;
-    snprintf(path, sizeof(path), "saves/zelda_slot%d.bin", s);
-    unlink(path);
+    int tok_cnt = p->token_urbosa + p->token_mipha + p->token_daruk + p->token_revali;
+
+    clear();
+    refresh();
+
+    WINDOW *w = newwin(11, 40, wy, wx);
+    box(w, 0, 0);
+
+    wattron(w, COLOR_PAIR(2) | A_BOLD);
+    mvwprintw(w, 2, 11, "[  게 임   오 버  ]");
+    wattroff(w, COLOR_PAIR(2) | A_BOLD);
+
+    mvwprintw(w, 4, 8, "최종 점수   : %d점", p->score);
+    mvwprintw(w, 5, 8, "획득한 증표 : %d / 4", tok_cnt);
+
+    wattron(w, A_DIM | COLOR_PAIR(6));
+    mvwprintw(w, 8, 6, "[ 아무 키나 눌러 메인메뉴로 ]");
+    wattroff(w, A_DIM | COLOR_PAIR(6));
+
+    wrefresh(w);
+    flushinp();
+    wgetch(w);
+    delwin(w);
+    clear();
+    refresh();
 }
 
 static int get_boss_color(const Boss *b) {
@@ -269,6 +303,8 @@ static void draw_battle_ex(const Boss *b, const Player *p, int my_turn, int sel,
 
     attron(A_BOLD | COLOR_PAIR(6));
     mvprintw(sy + 6, center_x(p_line) + ox, "%s", p_line);
+    int p_col = (p->hp * 100 / (p->max_hp > 0 ? p->max_hp : 100) <= 30) ? 2 : 7;
+    draw_hp_bar(sy + 8, (COLS - 32) / 2 + ox, p->hp, p->max_hp, 30, p_col);
     attroff(A_BOLD | COLOR_PAIR(6));
 
     if (my_turn) {
@@ -277,11 +313,11 @@ static void draw_battle_ex(const Boss *b, const Player *p, int my_turn, int sel,
                 char tmp[64];
                 snprintf(tmp, sizeof(tmp), "▶ %s", opts[i]);
                 attron(A_BOLD | COLOR_PAIR(4));
-                mvprintw(sy + 9 + i, center_x(tmp) + ox, "%s", tmp);
+                mvprintw(sy + 9 + i + 1, center_x(tmp) + ox, "%s", tmp);
                 attroff(A_BOLD | COLOR_PAIR(4));
             } else {
                 attron(COLOR_PAIR(6));
-                mvprintw(sy + 9 + i, center_x(opts[i]) + ox, "%s", opts[i]);
+                mvprintw(sy + 9 + i + 1, center_x(opts[i]) + ox, "%s", opts[i]);
                 attroff(COLOR_PAIR(6));
             }
         }
@@ -297,6 +333,42 @@ static void draw_battle_ex(const Boss *b, const Player *p, int my_turn, int sel,
 
 static void draw_battle(const Boss *b, const Player *p, int my_turn, int sel, const char *opts[]) {
     draw_battle_ex(b, p, my_turn, sel, opts, 0, 0, 0);
+}
+
+static int get_boss_bg_pair(int fg_pair) {
+    int bg = COLOR_YELLOW;
+    if (fg_pair == 1) bg = COLOR_CYAN;
+    else if (fg_pair == 2) bg = COLOR_RED;
+    else if (fg_pair == 3) bg = COLOR_BLUE;
+    else if (fg_pair == 5) bg = COLOR_MAGENTA;
+    else if (fg_pair == 8) bg = (COLORS >= 256) ? 208 : COLOR_YELLOW;
+    else if (fg_pair == 9) bg = (COLORS >= 256) ? 179 : COLOR_CYAN;
+    else if (fg_pair == 10) bg = (COLORS >= 256) ? 161 : COLOR_RED;
+
+    init_pair(20, COLOR_BLACK, bg);
+    return 20;
+}
+
+static void fx_boss_color_flash(int boss_pair) {
+    int bg_pair = get_boss_bg_pair(boss_pair);
+    int my, mx;
+    getmaxyx(stdscr, my, mx);
+
+    attron(COLOR_PAIR(bg_pair));
+    for (int y = 0; y < 4 && y < my; y++) {
+        mvhline(y, 0, ' ', mx);
+        mvhline(my - 1 - y, 0, ' ', mx);
+    }
+    for (int y = 0; y < my; y++) {
+        mvhline(y, 0, ' ', 7);
+        mvhline(y, mx - 7, ' ', 7);
+    }
+    attroff(COLOR_PAIR(bg_pair));
+    refresh();
+    usleep(55000);
+
+    clear();
+    refresh();
 }
 
 static void fx_battle_hit(const Boss *b, const Player *p, int my_turn, int sel,
@@ -408,12 +480,14 @@ void start_boss_battle(Player *p, int idx) {
                 if (p->combo > local_max_combo) local_max_combo = p->combo;
                 if (p->combo > p->max_combo) p->max_combo = p->combo;
                 p->hp -= (b.dmg / 3);
-                fx_battle_hit(&b, p, my_turn, sel, opts, 3);
+                fx_boss_color_flash(get_boss_color(&b));
+                fx_battle_hit(&b, p, my_turn, sel, opts, get_boss_color(&b));
                 print_dialog("!", "성공! 피해 경감");
             } else {
                 p->combo = 0;
                 p->hp -= b.dmg + (rand() % 8);
-                fx_battle_hit(&b, p, my_turn, sel, opts, 2);
+                fx_boss_color_flash(get_boss_color(&b));
+                fx_battle_hit(&b, p, my_turn, sel, opts, get_boss_color(&b));
                 print_dialog("!", "실패! 피격");
             }
 
@@ -427,7 +501,7 @@ void start_boss_battle(Player *p, int idx) {
     }
 
     if (p->hp <= 0) {
-        on_player_dead();
+        on_player_dead(p);
     } else {
         p->boss_clear[idx] = 1;
         p->potions += 1;
@@ -482,7 +556,7 @@ void try_master_sword(Player *p) {
     print_dialog("데크나무", "행운.");
 
     if (!ask_yes_no("!", "마스터소드를 발견하였다")) {
-        p->x = 8;
+        p->x = 2;
         p->y = 5;
         return;
     }
@@ -494,10 +568,10 @@ void try_master_sword(Player *p) {
         print_dialog("마스터소드", "획득! (공격력 +40, +1500점)");
     } else {
         p->hp -= 30;
-        p->x = 8;
+        p->x = 2;
         p->y = 5;
         print_dialog("마스터소드", "조건 미달! (HP -30)");
-        if (p->hp <= 0) on_player_dead();
+        if (p->hp <= 0) on_player_dead(p);
     }
 }
 
@@ -617,7 +691,8 @@ void start_ganon_battle(Player *p) {
                 if (p->combo > local_max_combo) local_max_combo = p->combo;
                 if (p->combo > p->max_combo) p->max_combo = p->combo;
                 p->hp -= (ganon.dmg / 4);
-                fx_battle_hit(&ganon, p, my_turn, sel, opts, 3);
+                fx_boss_color_flash(get_boss_color(&ganon));
+                fx_battle_hit(&ganon, p, my_turn, sel, opts, get_boss_color(&ganon));
                 print_dialog("!", "성공! 피해 경감");
             } else {
                 p->combo = 0;
@@ -636,7 +711,7 @@ void start_ganon_battle(Player *p) {
     }
 
     if (p->hp <= 0) {
-        on_player_dead();
+        on_player_dead(p);
     } else {
         p->ganon_clear = 1;
         int bonus = local_max_combo * 300;
@@ -649,6 +724,7 @@ void start_ganon_battle(Player *p) {
         char msg[128];
         snprintf(msg, sizeof(msg), "재앙 가논 처치 완료! (+5000점 + 콤보 보너스 %d점)", bonus);
         print_dialog("클리어", msg);
+        print_dialog("!", "하이랄에 평화가 찾아왔습니다");
     }
 }
 
@@ -662,7 +738,7 @@ void encounter_bokoblin(Player *p) {
     } else {
         p->hp -= 15;
         print_dialog("!", "졌다! (HP-15)");
-        if (p->hp <= 0) on_player_dead();
+        if (p->hp <= 0) on_player_dead(p);
     }
 }
 
@@ -682,7 +758,7 @@ void encounter_guardian(Player *p) {
     }
 
     if (p->hp <= 0) {
-        on_player_dead();
+        on_player_dead(p);
         return;
     }
 

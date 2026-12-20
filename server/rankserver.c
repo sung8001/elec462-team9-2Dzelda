@@ -76,7 +76,7 @@ int main(int argc, char *argv[]) {
     }
     listen(sfd, 5);
 
-    printf("🏆 [Zelda Rank Server] %d 포트 대기 중... (기록: %d건)\n", port, record_cnt);
+    printf("[rank_server] listening on port %d (records: %d)\n", port, record_cnt);
 
     while (1) {
         struct sockaddr_in caddr;
@@ -121,7 +121,7 @@ int main(int argc, char *argv[]) {
                     }
                 }
 
-                printf("🏅 신규 기록: %s | %d점 | %.2f초 (%d위)\n",
+                printf("[rank_server] new record: %s | %d | %.2fs (#%d)\n",
                        item.name, item.score, item.clear_time, my_rank);
 
                 RankResponse res;

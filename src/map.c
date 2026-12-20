@@ -8,9 +8,11 @@ static int prev_key = 0;
 static struct timeval prev_time;
 
 static int is_forest_path(int r, int c) {
-    if (c == 7 && r >= 2 && r <= 3) return 1;
-    if (r == 3 && c == 8) return 1;
-    if (c == 8 && r >= 4 && r <= 6) return 1;
+    if (c == 7 && (r == 2 || r == 3)) return 1;
+    if (c == 8 && (r >= 3 && r <= 7)) return 1;
+    if (r == 7 && (c >= 2 && c <= 7)) return 1;
+    if (c == 2 && (r >= 4 && r <= 6)) return 1;
+    if ((r == 4 || r == 5) && (c == 1 || c == 3)) return 1;
     return 0;
 }
 
@@ -45,6 +47,56 @@ static void check_field_event(Player *p) {
         if (r < 25) encounter_guardian(p);
     } else if (r < 11) {
         encounter_bokoblin(p);
+    }
+}
+
+static int visited_gerudo = 0;
+static int visited_zora = 0;
+static int visited_rito = 0;
+static int visited_woods = 0;
+
+void reset_visited_story(void) {
+    visited_gerudo = 0;
+    visited_zora = 0;
+    visited_rito = 0;
+    visited_woods = 0;
+}
+
+static void check_first_entry_story(int ny, int nx) {
+    if (!visited_woods && is_forest_path(ny, nx)) {
+        visited_woods = 1;
+        print_dialog("???", "여긴");
+        print_dialog("???", "미로의숲....");
+        print_dialog("???", "안개");
+        print_dialog("???", "가득");
+        print_dialog("???", "찾아라");
+        print_dialog("???", "올바른 길");
+        return;
+    }
+    if (!visited_gerudo && ny <= 2 && nx <= 2) {
+        visited_gerudo = 1;
+        print_dialog("겔드 여왕", "며칠째");
+        print_dialog("겔드 여왕", "천둥이 쳐");
+        print_dialog("겔드 여왕", "해결");
+        print_dialog("겔드 여왕", "부탁");
+        return;
+    }
+    if (!visited_zora && ny >= 8 && ny <= 10 && nx <= 2) {
+        visited_zora = 1;
+        print_dialog("조라 왕자", "용사!");
+        print_dialog("조라 왕자", "코끼리 때문에");
+        print_dialog("조라 왕자", "홍수가....");
+        print_dialog("조라 왕자", "부탁해!!");
+        return;
+    }
+    if (!visited_rito && ny <= 2 && nx >= 8 && nx <= 10) {
+        visited_rito = 1;
+        print_dialog("리토주민 1", "말썽이야...");
+        print_dialog("리토주민 2", "하늘에...");
+        print_dialog("리토주민 2", "괴물...");
+        print_dialog("리토주민 1", "누가");
+        print_dialog("리토주민 1", "해결좀....");
+        return;
     }
 }
 
@@ -88,6 +140,15 @@ int move_player(Player *p, int key) {
         if (!(p->y == 2 && p->x == 7 && ny == 2 && nx == 6)) gate_ok = 0;
     }
 
+    if (cur_f && !nxt_f) {
+        if (!(p->y == 2 && p->x == 7 && ny == 2 && nx == 6)) {
+            p->y = 2;
+            p->x = 7;
+            print_dialog("???", "안개 속에서 길을 잃어 입구로 돌아갑니다...");
+            return 1;
+        }
+    }
+
     if (mid_ok && gate_ok && can_walk(ny, nx)) {
         if (nx != p->x || ny != p->y) {
             p->x = nx;
@@ -95,12 +156,14 @@ int move_player(Player *p, int key) {
             moved = 1;
 
             int event_tile =
-                (ny == 6 && nx == 8) ||
+                (ny == 4 && nx == 2) ||
                 (ny == 5 && nx == 5) ||
                 (ny == 0 && nx == 0) ||
                 (ny == 10 && nx == 0) ||
                 (ny == 10 && nx == 10) ||
                 (ny == 0 && nx == 10);
+
+            check_first_entry_story(ny, nx);
 
             if (!event_tile && !is_forest_path(ny, nx)) {
                 check_field_event(p);

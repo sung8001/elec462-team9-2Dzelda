@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -std=c99 -D_XOPEN_SOURCE=700
+CFLAGS = -Wall -Wextra -std=c99 -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE
 LIBS = -lncursesw
 
 SRC = src/main.c src/ui.c src/battle.c src/map.c src/save.c
